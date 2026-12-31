@@ -39,6 +39,7 @@
     <select id="noiluu">
       <option value="drive">Google Drive</option>
       <option value="may">Máy này (PC/điện thoại)</option>
+      <option value="terabox">Tùy chọn thêm: TeraBox</option>
       <option value="ca">Cả hai</option>
     </select>
   </label>
@@ -59,12 +60,13 @@
 </div>
 <div id="caiDat">
   <div id="cfDrive">
-    <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (https://script.google.com/macros/s/AKfycbxflou5X9jiHziuul_vMxenQszynHvtUOhHpUaviNZC4PljdTCdc9BvnhNK9NVoLlBy/exec)"></div>
+    <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
     <div class="bar"><input id="token" type="password" autocomplete="off" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
     <div class="bar"><button id="lienket">🔗 Chép liên kết cấu hình (mở trên máy khác là có sẵn)</button><span class="tt" id="chOK"></span></div>
   </div>
   <div class="bar">
     <button id="chonfile">📁 Chọn tệp lưu cố định (PC)</button>
+    <button id="chiase">📤 Gửi tới TeraBox / ứng dụng khác</button>
     <button id="chep">Sao chép</button>
     <button id="xoa">Xóa</button>
   </div>
@@ -176,7 +178,7 @@ async function luuDrive() {
   const j = await r.json();
   if (!j.ok) throw new Error(j.loi || 'không rõ');
   daDrive = den; ghiNho();
-  return 'Drive: đã lưu vào ' + j.ten;
+  return 'Drive: đã lưu vào ' + j.ten + (j.canhbao ? ' ⚠ ' + j.canhbao : '');
 }
 
 // ---- Lưu vào máy: có tệp cố định -> ghi đè 1 tệp; không có -> tải về phần mới ----
@@ -203,7 +205,7 @@ async function luu() {
   if (!vanBan.trim()) { luuTT.textContent = 'Chưa có nội dung để lưu.'; return; }
   dangLuu = true;
   const dich = $('noiluu').value, kq = [];
-  if (dich !== 'may')   { try { kq.push(await luuDrive()); } catch (e) { kq.push('Drive LỖI: ' + e.message); } }
+  if (dich === 'drive' || dich === 'ca') { try { kq.push(await luuDrive()); } catch (e) { kq.push('Drive LỖI: ' + e.message); } }
   if (dich !== 'drive') { try { kq.push(await luuMay());   } catch (e) { kq.push('Máy LỖI: ' + e.message); } }
   luuTT.textContent = new Date().toLocaleTimeString('vi-VN') + ' — ' + kq.join(' | ');
   dangLuu = false;
@@ -216,7 +218,9 @@ function datHen() {
   if (ph > 0) hen = setInterval(luu, ph * 60 * 1000);
 }
 function hienCauHinh() {
-  $('cfDrive').style.display = $('noiluu').value === 'may' ? 'none' : 'block';
+  const v = $('noiluu').value;
+  $('cfDrive').style.display = (v === 'drive' || v === 'ca') ? 'block' : 'none';
+  $('chiase').style.display = (v === 'terabox' || v === 'may') && navigator.share ? 'inline-block' : 'none';
   $('chonfile').style.display = ($('noiluu').value === 'drive' || !window.showSaveFilePicker) ? 'none' : 'inline-block';
 }
 
@@ -237,7 +241,7 @@ bat.onclick = () => {
 };
 $('ngonngu').onchange = () => { localStorage.setItem('ngonngu', $('ngonngu').value); if (chay && nhanDang) nhanDang.stop(); };
 $('chuky').onchange = datHen;
-$('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); if ($('noiluu').value !== 'may' && !$('url').value.trim()) moCai(true); };
+$('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); if (['drive', 'ca'].includes($('noiluu').value) && !$('url').value.trim()) moCai(true); };
 $('url').oninput = () => { localStorage.setItem('url', $('url').value.trim()); baoCH(); };
 $('token').oninput = () => { localStorage.setItem('token', $('token').value); baoCH(); };
 $('luungay').onclick = luu;
@@ -305,7 +309,21 @@ if (ls('url', '')) baoCH();
 function moCai(mo) { $('caiDat').style.display = mo ? 'block' : 'none'; $('cai').textContent = mo ? '⚙ Đóng cài đặt' : '⚙ Cài đặt'; }
 $('cai').onclick = () => moCai($('caiDat').style.display !== 'block');
 // Chưa cấu hình Drive thì mở sẵn; đã cấu hình xong thì thu gọn, chỉ còn phần cơ bản
-moCai($('noiluu').value !== 'may' && !ls('url', ''));
+moCai(['drive', 'ca'].includes($('noiluu').value) && !ls('url', ''));
+
+// Gửi tệp .txt (phần mới) tới ứng dụng khác như TeraBox, Zalo...: dùng hộp thoại chia sẻ của điện thoại
+$('chiase').onclick = async () => {
+  const den = vanBan.length, moi = vanBan.slice(daMay, den);
+  if (!moi.trim()) { luuTT.textContent = 'Không có nội dung mới để gửi.'; return; }
+  const f = new File([moi], tenTep(), {type: 'text/plain'});
+  try {
+    if (navigator.canShare && navigator.canShare({files: [f]})) {
+      await navigator.share({files: [f], title: f.name});
+      daMay = den; ghiNho();
+      luuTT.textContent = 'Đã mở chia sẻ. Chọn TeraBox trong danh sách ứng dụng.';
+    } else luuTT.textContent = 'Thiết bị không hỗ trợ chia sẻ tệp. Hãy dùng "Máy này" rồi tải lên TeraBox.';
+  } catch (e) { if (e.name !== 'AbortError') luuTT.textContent = 'Chia sẻ lỗi: ' + e.message; }
+};
 
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
