@@ -184,10 +184,14 @@ async function luuDrive() {
 // ---- Lưu vào máy: có tệp cố định -> ghi đè 1 tệp; không có -> tải về phần mới ----
 async function luuMay() {
   if (fileHandle) {
-    const w = await fileHandle.createWritable();
-    await w.write(new Blob([vanBan], {type: 'text/plain;charset=utf-8'}));
+    const den = vanBan.length, moi = vanBan.slice(daMay, den);
+    if (!moi.trim()) return 'Máy: không có nội dung mới';
+    const size = (await fileHandle.getFile()).size;
+    const w = await fileHandle.createWritable({keepExistingData: true});
+    await w.write({type: 'write', position: size, data: moi});
     await w.close();
-    return 'Máy: đã ghi vào ' + fileHandle.name;
+    daMay = den; ghiNho();
+    return 'Máy: đã nối vào ' + fileHandle.name;
   }
   const den = vanBan.length, moi = vanBan.slice(daMay, den);
   if (!moi.trim()) return 'Máy: không có nội dung mới';
@@ -207,6 +211,14 @@ async function luu() {
   const dich = $('noiluu').value, kq = [];
   if (dich === 'drive' || dich === 'ca') { try { kq.push(await luuDrive()); } catch (e) { kq.push('Drive LỖI: ' + e.message); } }
   if (dich !== 'drive') { try { kq.push(await luuMay());   } catch (e) { kq.push('Máy LỖI: ' + e.message); } }
+  {   // luôn chỉ để lại chữ CHƯA lưu: ẩn phần đã lưu THÀNH CÔNG ở mọi nơi đã chọn
+    const cat = dich === 'drive' ? daDrive : (dich === 'ca' ? Math.min(daDrive, daMay) : daMay);
+    if (cat > 0) {
+      vanBan = vanBan.slice(cat);
+      daDrive = Math.max(0, daDrive - cat); daMay = Math.max(0, daMay - cat);
+      ghiNho(); hienThi(); kq.push('đã ẩn chữ đã lưu');
+    }
+  }
   luuTT.textContent = new Date().toLocaleTimeString('vi-VN') + ' — ' + kq.join(' | ');
   dangLuu = false;
 }
@@ -324,6 +336,7 @@ $('chiase').onclick = async () => {
     } else luuTT.textContent = 'Thiết bị không hỗ trợ chia sẻ tệp. Hãy dùng "Máy này" rồi tải lên TeraBox.';
   } catch (e) { if (e.name !== 'AbortError') luuTT.textContent = 'Chia sẻ lỗi: ' + e.message; }
 };
+
 
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
