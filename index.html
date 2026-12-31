@@ -23,7 +23,7 @@
 </style>
 </head>
 <body>
-<header>Chuyển lời nói thành text</header>
+<header>Ghi chép lời lãnh đạo</header>
 <div class="bar">
   <button id="bat">🎤 Bắt đầu</button>
   <label>Ngôn ngữ
@@ -54,6 +54,7 @@
     </select>
   </label>
 </div>
+<div class="bar"><label><input type="checkbox" id="ghiam" style="flex:none;min-width:0;width:auto;box-shadow:none"> 🎙 Lưu cả tệp ghi âm (chất lượng thấp, nhẹ nhất)</label></div>
 <div class="bar">
   <button id="luungay">💾 Lưu ngay</button>
   <button id="cai">⚙ Cài đặt</button>
@@ -81,6 +82,7 @@ const $ = id => document.getElementById(id);
 const bat = $('bat'), trang = $('trang'), tt = $('tt'), luuTT = $('luu');
 if (!SR) { tt.textContent = 'Trình duyệt không hỗ trợ. Hãy dùng Chrome hoặc Edge.'; bat.disabled = true; }
 
+let amStream = null, rec = null, hangAm = [];
 let nhanDang, chay = false, tam = '', fileHandle = null, hen = null, khoaMan = null, dangLuu = false;
 let vanBan = localStorage.getItem('vb') || '';
 let daMay = parseInt(localStorage.getItem('damay') || '0', 10);
@@ -164,8 +166,10 @@ async function giuMan() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && chay) giuMan(); });
 
 const z = n => String(n).padStart(2, '0');
-function tenNgay() { const d = new Date(); return `ghi-chep-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
-function tenTep() { const d = new Date(); return `${tenNgay()}-${z(d.getHours())}${z(d.getMinutes())}.txt`; }
+let phien = '', soAm = 0, soChu = 0;
+function tenPhien() { const d = new Date(); return `ghi-chep-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; }
+function layPhien() { if (!phien) phien = tenPhien(); return phien; }
+const tenTep = () => `${layPhien()}-${z(++soChu)}.txt`;   // tệp chữ tải về máy: phần 01, 02, ...
 
 // ---- Lưu lên Google Drive: chỉ gửi phần MỚI, thành công mới đánh dấu đã lưu ----
 async function luuDrive() {
@@ -174,7 +178,7 @@ async function luuDrive() {
   const den = vanBan.length, moi = vanBan.slice(daDrive, den);
   if (!moi.trim()) return 'Drive: không có nội dung mới';
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-                              body: JSON.stringify({token, ten: tenNgay(), text: moi})});
+                              body: JSON.stringify({token, ten: layPhien(), text: moi})});
   const j = await r.json();
   if (!j.ok) throw new Error(j.loi || 'không rõ');
   daDrive = den; ghiNho();
@@ -204,13 +208,79 @@ async function luuMay() {
   return 'Máy: đã tải ' + a.download;
 }
 
+
+// ================= GHI ÂM CƠ BẢN: mono, Opus 16 kbps (~7 MB/giờ). Mỗi lần lưu cắt thành 1 tệp nghe được độc lập =================
+const AM_MIMES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+const chonMime = () => (window.MediaRecorder && AM_MIMES.find(m => MediaRecorder.isTypeSupported(m))) || '';
+const duoiAm = t => /ogg/.test(t) ? 'ogg' : /mp4|aac/.test(t) ? 'm4a' : 'webm';
+
+function taoRec() {
+  const mime = chonMime(), chunks = [], bd = new Date();
+  const r = new MediaRecorder(amStream, mime ? {mimeType: mime, audioBitsPerSecond: 16000} : {audioBitsPerSecond: 16000});
+  r.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  r.xong = new Promise(res => { r.onstop = () => res({blob: new Blob(chunks, {type: r.mimeType || mime || 'audio/webm'}), bd}); });
+  r.start(5000);
+  rec = r;
+}
+async function batAm() {
+  if (!$('ghiam').checked || !window.MediaRecorder || rec) return;
+  try {
+    if (!amStream) amStream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, sampleRate: 16000, echoCancellation: false, noiseSuppression: true}});
+    taoRec();
+  } catch (e) { amStream = null; tt.textContent = 'Không ghi âm được (' + e.message + '). Vẫn chuyển chữ bình thường.'; }
+}
+// Cắt đoạn đang ghi thành 1 tệp; tiep=true thì ghi tiếp đoạn mới ngay
+async function xoayAm(tiep) {
+  if (!rec) return;
+  const r = rec; rec = null;
+  r.stop();
+  if (tiep && amStream) taoRec();
+  const {blob, bd} = await r.xong;
+  if (blob.size > 1000) hangAm.push({blob, ten: layPhien() + '-' + z(++soAm), duoi: duoiAm(blob.type), mime: blob.type, drive: false, may: false});
+}
+async function ketThucAm() {
+  await xoayAm(false);
+  if (amStream) { amStream.getTracks().forEach(t => t.stop()); amStream = null; }
+}
+const blobB64 = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1]); f.onerror = rej; f.readAsDataURL(b); });
+
+async function luuAm(dich) {
+  const kq = [];
+  for (const a of hangAm) {
+    try {
+      if ((dich === 'drive' || dich === 'ca') && !a.drive) {
+        const url = $('url').value.trim();
+        if (!url) throw new Error('chưa nhập URL');
+        const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+          body: JSON.stringify({token: $('token').value.trim(), loai: 'audio', ten: a.ten, duoi: a.duoi, mime: a.mime, audio: await blobB64(a.blob)})});
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.loi || 'không rõ');
+        a.drive = true;
+      }
+      if (dich !== 'drive' && !a.may) {
+        const l = document.createElement('a');
+        l.href = URL.createObjectURL(a.blob); l.download = a.ten + '.' + a.duoi;
+        document.body.appendChild(l); l.click(); l.remove();
+        setTimeout(() => URL.revokeObjectURL(l.href), 5000);
+        a.may = true;
+      }
+      kq.push(`Ghi âm ${a.ten}.${a.duoi} (${Math.round(a.blob.size / 1024)} KB) OK`);
+    } catch (e) { kq.push('Ghi âm LỖI: ' + e.message + ' (sẽ thử lại)'); }
+  }
+  const xong = a => (dich === 'drive' || dich === 'ca' ? a.drive : true) && (dich !== 'drive' ? a.may : true);
+  hangAm = hangAm.filter(a => !xong(a));   // chỉ giữ lại tệp chưa lưu xong để thử lại
+  return kq;
+}
+
 async function luu() {
   if (dangLuu) return;
-  if (!vanBan.trim()) { luuTT.textContent = 'Chưa có nội dung để lưu.'; return; }
+  if (rec) await xoayAm(true);   // cắt đoạn ghi âm hiện tại để lưu
+  if (!vanBan.trim() && !hangAm.length) { luuTT.textContent = 'Chưa có nội dung để lưu.'; return; }
   dangLuu = true;
   const dich = $('noiluu').value, kq = [];
   if (dich === 'drive' || dich === 'ca') { try { kq.push(await luuDrive()); } catch (e) { kq.push('Drive LỖI: ' + e.message); } }
   if (dich !== 'drive') { try { kq.push(await luuMay());   } catch (e) { kq.push('Máy LỖI: ' + e.message); } }
+  if (hangAm.length || $('ghiam').checked) kq.push(...await luuAm(dich));
   {   // luôn chỉ để lại chữ CHƯA lưu: ẩn phần đã lưu THÀNH CÔNG ở mọi nơi đã chọn
     const cat = dich === 'drive' ? daDrive : (dich === 'ca' ? Math.min(daDrive, daMay) : daMay);
     if (cat > 0) {
@@ -240,14 +310,15 @@ bat.onclick = () => {
   if (!nhanDang) khoiTao();
   chay = !chay;
   if (chay) {
+    phien = tenPhien(); soAm = 0; soChu = 0;   // mỗi lần Bắt đầu = 1 bộ tệp mới, chung tên gốc
     nhanDang.lang = $('ngonngu').value;
     try { nhanDang.start(); } catch (e) {}
-    tt.textContent = 'Đang nghe...'; giuMan();
+    tt.textContent = 'Đang nghe...'; giuMan(); batAm();
   } else {
     nhanDang.stop(); tam = ''; tt.textContent = 'Đã dừng.';
     if (khoaMan) { khoaMan.release(); khoaMan = null; }
     hienThi();
-    if (parseInt($('chuky').value, 10) > 0) luu();
+    ketThucAm().then(() => { if (parseInt($('chuky').value, 10) > 0 || hangAm.length) luu(); });
   }
   capNhat();
 };
@@ -286,7 +357,7 @@ $('thu').onclick = async () => {
 };
 $('chonfile').onclick = async () => {
   try {
-    fileHandle = await window.showSaveFilePicker({suggestedName: tenTep(), types: [{description: 'Văn bản', accept: {'text/plain': ['.txt']}}]});
+    fileHandle = await window.showSaveFilePicker({suggestedName: layPhien() + '.txt', types: [{description: 'Văn bản', accept: {'text/plain': ['.txt']}}]});
     $('chonfile').textContent = '📁 Tệp: ' + fileHandle.name;
   } catch (e) {}
 };
@@ -337,6 +408,13 @@ $('chiase').onclick = async () => {
   } catch (e) { if (e.name !== 'AbortError') luuTT.textContent = 'Chia sẻ lỗi: ' + e.message; }
 };
 
+
+$('ghiam').checked = ls('ghiam', '0') === '1';
+if (!window.MediaRecorder) { $('ghiam').disabled = true; }
+$('ghiam').onchange = () => {
+  localStorage.setItem('ghiam', $('ghiam').checked ? '1' : '0');
+  if (chay) { if ($('ghiam').checked) batAm(); else ketThucAm(); }
+};
 
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
