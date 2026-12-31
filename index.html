@@ -54,7 +54,8 @@
 </div>
 <div id="cfDrive">
   <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
-  <div class="bar"><input id="token" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
+  <div class="bar"><input id="token" type="password" autocomplete="off" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
+  <div class="bar"><button id="lienket">🔗 Chép liên kết cấu hình (mở trên máy khác là có sẵn)</button><span class="tt" id="chOK"></span></div>
 </div>
 <div class="bar">
   <button id="chonfile">📁 Chọn tệp lưu cố định (PC)</button>
@@ -78,6 +79,16 @@ let daMay = parseInt(localStorage.getItem('damay') || '0', 10);
 let daDrive = parseInt(localStorage.getItem('dadrive') || '0', 10);
 if (daMay > vanBan.length) daMay = 0;
 if (daDrive > vanBan.length) daDrive = 0;
+// Nếu mở bằng liên kết cấu hình (#cfg=...), nhập vào bộ nhớ rồi xóa khỏi thanh địa chỉ
+try {
+  const m = location.hash.match(/^#cfg=(.+)$/);
+  if (m) {
+    const c = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    ['url','token','noiluu','chuky','ngonngu'].forEach(k => { if (c[k] !== undefined) localStorage.setItem(k, String(c[k])); });
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+} catch (e) {}
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();   // xin Chrome không tự xóa cấu hình
 const ls = (k, m) => localStorage.getItem(k) || m;
 $('ngonngu').value = ls('ngonngu', 'vi-VN');
 $('chuky').value = ls('chuky', '0');
@@ -221,14 +232,34 @@ bat.onclick = () => {
 $('ngonngu').onchange = () => { localStorage.setItem('ngonngu', $('ngonngu').value); if (chay && nhanDang) nhanDang.stop(); };
 $('chuky').onchange = datHen;
 $('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); };
-$('url').onchange = () => localStorage.setItem('url', $('url').value.trim());
-$('token').onchange = () => localStorage.setItem('token', $('token').value.trim());
+$('url').oninput = () => { localStorage.setItem('url', $('url').value.trim()); baoCH(); };
+$('token').oninput = () => { localStorage.setItem('token', $('token').value); baoCH(); };
 $('luungay').onclick = luu;
 $('thu').onclick = async () => {
-  localStorage.setItem('url', $('url').value.trim());
-  luuTT.textContent = 'Đang thử kết nối...';
-  try { const j = await (await fetch($('url').value.trim())).json(); luuTT.textContent = j.ok ? 'Kết nối Drive OK.' : 'Phản hồi lạ.'; }
-  catch (e) { luuTT.textContent = 'Không kết nối được. Kiểm tra URL và quyền "Bất kỳ ai".'; }
+  const url = $('url').value.trim();
+  localStorage.setItem('url', url);
+  const say = t => { luuTT.textContent = t; };
+  if (!url) return say('Chưa nhập URL.');
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url)) {
+    if (/\/dev$/.test(url)) return say('✖ Đây là URL thử nghiệm (/dev). Hãy dùng URL triển khai kết thúc bằng /exec.');
+    return say('✖ URL sai dạng. Phải là https://script.google.com/macros/s/…/exec (chép từ mục Triển khai > Ứng dụng web).');
+  }
+  say('Đang thử kết nối...');
+  try {
+    const r = await fetch(url);
+    const t = await r.text();
+    let j = null; try { j = JSON.parse(t); } catch (e) {}
+    if (j && j.ok) {
+      // thử luôn mật khẩu bằng một yêu cầu rỗng (không ghi gì vào Drive)
+      const r2 = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: $('token').value.trim(), text: ''})});
+      const j2 = await r2.json();
+      say(j2.loi === 'Sai mật khẩu (token)' ? '⚠ Kết nối được nhưng SAI mật khẩu (khác TOKEN trong Code.gs).' : '✔ Kết nối Drive OK, mật khẩu đúng.');
+    } else if (/accounts\.google\.com|Sign in|Đăng nhập/i.test(t)) {
+      say('✖ Apps Script đang yêu cầu đăng nhập. Triển khai lại với "Người có quyền truy cập: Bất kỳ ai".');
+    } else say('✖ Phản hồi lạ từ URL. Kiểm tra lại URL /exec và đã Triển khai bản mới.');
+  } catch (e) {
+    say('✖ Trình duyệt bị chặn khi gọi (' + e.name + '). Thường do quyền truy cập chưa phải "Bất kỳ ai", hoặc chưa cấp quyền Drive khi triển khai.');
+  }
 };
 $('chonfile').onclick = async () => {
   try {
@@ -256,8 +287,15 @@ async function kiemTraMic() {
   } catch (e) {}
 }
 
+function baoCH() { $('chOK').textContent = '✔ Đã lưu cấu hình trên trình duyệt này'; }
+$('lienket').onclick = () => {
+  const c = {url: $('url').value.trim(), token: $('token').value, noiluu: $('noiluu').value, chuky: $('chuky').value, ngonngu: $('ngonngu').value};
+  const lk = location.origin + location.pathname + '#cfg=' + btoa(unescape(encodeURIComponent(JSON.stringify(c))));
+  navigator.clipboard.writeText(lk).then(() => { $('chOK').textContent = 'Đã chép. Liên kết chứa cả mật khẩu, chỉ gửi cho chính bạn.'; });
+};
+if (ls('url', '')) baoCH();
+
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
 </body>
 </html>
-
