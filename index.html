@@ -34,6 +34,13 @@
     </select>
   </label>
 </div>
+<div class="bar"><label><input type="checkbox" id="ghiam" style="flex:none;min-width:0;width:auto;box-shadow:none"> 🎙 Lưu cả tệp ghi âm (chất lượng thấp, nhẹ nhất)</label></div>
+<div class="tt" id="tomtat"></div>
+<div class="bar">
+  <button id="luungay">💾 Lưu ngay</button>
+  <button id="cai">⚙ Cài đặt</button>
+</div>
+<div id="caiDat">
 <div class="bar">
   <label>Nơi lưu
     <select id="noiluu">
@@ -54,12 +61,6 @@
     </select>
   </label>
 </div>
-<div class="bar"><label><input type="checkbox" id="ghiam" style="flex:none;min-width:0;width:auto;box-shadow:none"> 🎙 Lưu cả tệp ghi âm (chất lượng thấp, nhẹ nhất)</label></div>
-<div class="bar">
-  <button id="luungay">💾 Lưu ngay</button>
-  <button id="cai">⚙ Cài đặt</button>
-</div>
-<div id="caiDat">
   <div id="cfDrive">
     <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
     <div class="bar"><input id="token" type="password" autocomplete="off" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
@@ -392,7 +393,7 @@ if (ls('url', '')) baoCH();
 function moCai(mo) { $('caiDat').style.display = mo ? 'block' : 'none'; $('cai').textContent = mo ? '⚙ Đóng cài đặt' : '⚙ Cài đặt'; }
 $('cai').onclick = () => moCai($('caiDat').style.display !== 'block');
 // Chưa cấu hình Drive thì mở sẵn; đã cấu hình xong thì thu gọn, chỉ còn phần cơ bản
-moCai(['drive', 'ca'].includes($('noiluu').value) && !ls('url', ''));
+moCai(!localStorage.getItem('noiluu') || (['drive', 'ca'].includes($('noiluu').value) && !ls('url', '')));
 
 // Gửi tệp .txt (phần mới) tới ứng dụng khác như TeraBox, Zalo...: dùng hộp thoại chia sẻ của điện thoại
 $('chiase').onclick = async () => {
@@ -415,6 +416,13 @@ $('ghiam').onchange = () => {
   localStorage.setItem('ghiam', $('ghiam').checked ? '1' : '0');
   if (chay) { if ($('ghiam').checked) batAm(); else ketThucAm(); }
 };
+
+function capTomTat() {
+  const t = id => $(id).options[$(id).selectedIndex].text;
+  $('tomtat').textContent = `Lưu: ${t('noiluu')} · Tự động lưu: ${$('chuky').value === '0' ? 'Tắt' : 'mỗi ' + t('chuky')}`;
+}
+['noiluu', 'chuky'].forEach(id => $(id).addEventListener('change', capTomTat));
+capTomTat();
 
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
