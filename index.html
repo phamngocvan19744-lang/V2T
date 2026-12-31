@@ -19,6 +19,7 @@
   .gio{color:#1a56db;font-size:14px;margin-right:6px}
   .tt{padding:2px 16px;font-size:14px;color:#555}
   #cfDrive{display:none}
+  #caiDat{display:none;background:#e9ecf1;margin:4px 0;padding:4px 0}
 </style>
 </head>
 <body>
@@ -52,16 +53,21 @@
     </select>
   </label>
 </div>
-<div id="cfDrive">
-  <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
-  <div class="bar"><input id="token" type="password" autocomplete="off" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
-  <div class="bar"><button id="lienket">🔗 Chép liên kết cấu hình (mở trên máy khác là có sẵn)</button><span class="tt" id="chOK"></span></div>
-</div>
 <div class="bar">
-  <button id="chonfile">📁 Chọn tệp lưu cố định (PC)</button>
   <button id="luungay">💾 Lưu ngay</button>
-  <button id="chep">Sao chép</button>
-  <button id="xoa">Xóa</button>
+  <button id="cai">⚙ Cài đặt</button>
+</div>
+<div id="caiDat">
+  <div id="cfDrive">
+    <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
+    <div class="bar"><input id="token" type="password" autocomplete="off" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
+    <div class="bar"><button id="lienket">🔗 Chép liên kết cấu hình (mở trên máy khác là có sẵn)</button><span class="tt" id="chOK"></span></div>
+  </div>
+  <div class="bar">
+    <button id="chonfile">📁 Chọn tệp lưu cố định (PC)</button>
+    <button id="chep">Sao chép</button>
+    <button id="xoa">Xóa</button>
+  </div>
 </div>
 <div class="tt" id="tt">Dùng Chrome/Edge, mở qua http://localhost hoặc https.</div>
 <div class="tt" id="luu">Chưa lưu lần nào.</div>
@@ -231,7 +237,7 @@ bat.onclick = () => {
 };
 $('ngonngu').onchange = () => { localStorage.setItem('ngonngu', $('ngonngu').value); if (chay && nhanDang) nhanDang.stop(); };
 $('chuky').onchange = datHen;
-$('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); };
+$('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); if ($('noiluu').value !== 'may' && !$('url').value.trim()) moCai(true); };
 $('url').oninput = () => { localStorage.setItem('url', $('url').value.trim()); baoCH(); };
 $('token').oninput = () => { localStorage.setItem('token', $('token').value); baoCH(); };
 $('luungay').onclick = luu;
@@ -253,7 +259,8 @@ $('thu').onclick = async () => {
       // thử luôn mật khẩu bằng một yêu cầu rỗng (không ghi gì vào Drive)
       const r2 = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({token: $('token').value.trim(), text: ''})});
       const j2 = await r2.json();
-      say(j2.loi === 'Sai mật khẩu (token)' ? '⚠ Kết nối được nhưng SAI mật khẩu (khác TOKEN trong Code.gs).' : '✔ Kết nối Drive OK, mật khẩu đúng.');
+      if (j2.loi === 'Sai mật khẩu (token)') say('⚠ Kết nối được nhưng SAI mật khẩu (khác TOKEN trong Code.gs).');
+      else { say('✔ Kết nối Drive OK, đã lưu cấu hình.'); setTimeout(() => moCai(false), 1200); }
     } else if (/accounts\.google\.com|Sign in|Đăng nhập/i.test(t)) {
       say('✖ Apps Script đang yêu cầu đăng nhập. Triển khai lại với "Người có quyền truy cập: Bất kỳ ai".');
     } else say('✖ Phản hồi lạ từ URL. Kiểm tra lại URL /exec và đã Triển khai bản mới.');
@@ -294,6 +301,11 @@ $('lienket').onclick = () => {
   navigator.clipboard.writeText(lk).then(() => { $('chOK').textContent = 'Đã chép. Liên kết chứa cả mật khẩu, chỉ gửi cho chính bạn.'; });
 };
 if (ls('url', '')) baoCH();
+
+function moCai(mo) { $('caiDat').style.display = mo ? 'block' : 'none'; $('cai').textContent = mo ? '⚙ Đóng cài đặt' : '⚙ Cài đặt'; }
+$('cai').onclick = () => moCai($('caiDat').style.display !== 'block');
+// Chưa cấu hình Drive thì mở sẵn; đã cấu hình xong thì thu gọn, chỉ còn phần cơ bản
+moCai($('noiluu').value !== 'may' && !ls('url', ''));
 
 hienCauHinh(); datHen(); hienThi(); kiemTraMic();
 </script>
