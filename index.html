@@ -1,1 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghi chép trực tiếp</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#f4f5f7;color:#111}
+  header{padding:12px 16px;background:#1a56db;color:#fff;font-weight:600}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;padding:8px 16px;align-items:center}
+  button,select,input{padding:10px 14px;border:0;border-radius:8px;font-size:15px;background:#fff;box-shadow:0 1px 3px #0003}
+  button{cursor:pointer}
+  input{flex:1;min-width:200px}
+  #bat{background:#16a34a;color:#fff;font-size:16px}
+  #bat.dang{background:#dc2626}
+  label{font-size:14px;color:#444}
+  #trang{padding:0 16px 16px;font-size:20px;line-height:1.6;min-height:40vh;white-space:pre-wrap}
+  .tam{color:#888}
+  .gio{color:#1a56db;font-size:14px;margin-right:6px}
+  .tt{padding:2px 16px;font-size:14px;color:#555}
+  #cfDrive{display:none}
+</style>
+</head>
+<body>
+<header>Ghi chép lời lãnh đạo</header>
+<div class="bar">
+  <button id="bat">🎤 Bắt đầu</button>
+  <label>Ngôn ngữ
+    <select id="ngonngu">
+      <option value="vi-VN">Tiếng Việt</option>
+      <option value="en-US">English (US)</option>
+      <option value="en-GB">English (UK)</option>
+    </select>
+  </label>
+</div>
+<div class="bar">
+  <label>Nơi lưu
+    <select id="noiluu">
+      <option value="drive">Google Drive</option>
+      <option value="may">Máy này (PC/điện thoại)</option>
+      <option value="ca">Cả hai</option>
+    </select>
+  </label>
+  <label>Tự động lưu
+    <select id="chuky">
+      <option value="0">Tắt</option>
+      <option value="5">5 phút</option>
+      <option value="15">15 phút</option>
+      <option value="30">30 phút</option>
+      <option value="60">60 phút</option>
+      <option value="120">120 phút</option>
+    </select>
+  </label>
+</div>
+<div id="cfDrive">
+  <div class="bar"><input id="url" placeholder="URL ứng dụng web Apps Script (…/exec)"></div>
+  <div class="bar"><input id="token" placeholder="Mật khẩu (TOKEN trong Code.gs)"><button id="thu">Thử kết nối</button></div>
+</div>
+<div class="bar">
+  <button id="chonfile">📁 Chọn tệp lưu cố định (PC)</button>
+  <button id="luungay">💾 Lưu ngay</button>
+  <button id="chep">Sao chép</button>
+  <button id="xoa">Xóa</button>
+</div>
+<div class="tt" id="tt">Dùng Chrome/Edge, mở qua http://localhost hoặc https.</div>
+<div class="tt" id="luu">Chưa lưu lần nào.</div>
+<div id="trang"></div>
+
+<script>
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const $ = id => document.getElementById(id);
+const bat = $('bat'), trang = $('trang'), tt = $('tt'), luuTT = $('luu');
+if (!SR) { tt.textContent = 'Trình duyệt không hỗ trợ. Hãy dùng Chrome hoặc Edge.'; bat.disabled = true; }
+
+let nhanDang, chay = false, tam = '', fileHandle = null, hen = null, khoaMan = null, dangLuu = false;
+let vanBan = localStorage.getItem('vb') || '';
+let daMay = parseInt(localStorage.getItem('damay') || '0', 10);
+let daDrive = parseInt(localStorage.getItem('dadrive') || '0', 10);
+if (daMay > vanBan.length) daMay = 0;
+if (daDrive > vanBan.length) daDrive = 0;
+const ls = (k, m) => localStorage.getItem(k) || m;
+$('ngonngu').value = ls('ngonngu', 'vi-VN');
+$('chuky').value = ls('chuky', '0');
+$('noiluu').value = ls('noiluu', 'drive');
+$('url').value = ls('url', '');
+$('token').value = ls('token', '');
+
+function hienThi() {
+  trang.innerHTML = '';
+  vanBan.split('\n').filter(Boolean).forEach(d => {
+    const m = d.match(/^\[(.*?)\] (.*)$/);
+    const p = document.createElement('div');
+    if (m) { const s = document.createElement('span'); s.className = 'gio'; s.textContent = m[1]; p.appendChild(s); p.appendChild(document.createTextNode(m[2])); }
+    else p.textContent = d;
+    trang.appendChild(p);
+  });
+  if (tam) { const p = document.createElement('div'); p.className = 'tam'; p.textContent = tam; trang.appendChild(p); }
+  window.scrollTo(0, document.body.scrollHeight);
+}
+function ghiNho() {
+  localStorage.setItem('vb', vanBan);
+  localStorage.setItem('damay', String(daMay));
+  localStorage.setItem('dadrive', String(daDrive));
+}
+
+function khoiTao() {
+  nhanDang = new SR();
+  nhanDang.continuous = true;
+  nhanDang.interimResults = true;
+  nhanDang.onresult = e => {
+    tam = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript.trim();
+      if (e.results[i].isFinal) {
+        const gio = new Date().toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'});
+        vanBan += `[${gio}] ${t}\n`;
+        ghiNho();
+      } else tam += t + ' ';
+    }
+    hienThi();
+  };
+  nhanDang.onend = () => {   // Chrome tự ngắt khi im lặng / đổi ngôn ngữ: tự bật lại
+    if (!chay) return;
+    nhanDang.lang = $('ngonngu').value;
+    try { nhanDang.start(); } catch (e) {}
+  };
+  nhanDang.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      chay = false; capNhat();
+      tt.textContent = location.protocol === 'file:'
+        ? 'LỖI: đang mở bằng file:///. Hãy mở qua http://localhost hoặc https.'
+        : 'LỖI: micro đang bị chặn. Bấm biểu tượng bên trái thanh địa chỉ → Micrô → Cho phép, rồi tải lại trang.';
+    } else if (e.error === 'audio-capture') {
+      chay = false; capNhat(); tt.textContent = 'LỖI: không tìm thấy micro.';
+    } else if (e.error === 'network') {
+      tt.textContent = 'LỖI: cần có mạng Internet để nhận dạng giọng nói.';
+    }
+  };
+}
+function capNhat() { bat.textContent = chay ? '⏹ Dừng' : '🎤 Bắt đầu'; bat.classList.toggle('dang', chay); }
+
+async function giuMan() {
+  try { if ('wakeLock' in navigator && chay) khoaMan = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && chay) giuMan(); });
+
+const z = n => String(n).padStart(2, '0');
+function tenNgay() { const d = new Date(); return `ghi-chep-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; }
+function tenTep() { const d = new Date(); return `${tenNgay()}-${z(d.getHours())}${z(d.getMinutes())}.txt`; }
+
+// ---- Lưu lên Google Drive: chỉ gửi phần MỚI, thành công mới đánh dấu đã lưu ----
+async function luuDrive() {
+  const url = $('url').value.trim(), token = $('token').value.trim();
+  if (!url) return 'Drive: chưa nhập URL';
+  const den = vanBan.length, moi = vanBan.slice(daDrive, den);
+  if (!moi.trim()) return 'Drive: không có nội dung mới';
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+                              body: JSON.stringify({token, ten: tenNgay(), text: moi})});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.loi || 'không rõ');
+  daDrive = den; ghiNho();
+  return 'Drive: đã lưu vào ' + j.ten;
+}
+
+// ---- Lưu vào máy: có tệp cố định -> ghi đè 1 tệp; không có -> tải về phần mới ----
+async function luuMay() {
+  if (fileHandle) {
+    const w = await fileHandle.createWritable();
+    await w.write(new Blob([vanBan], {type: 'text/plain;charset=utf-8'}));
+    await w.close();
+    return 'Máy: đã ghi vào ' + fileHandle.name;
+  }
+  const den = vanBan.length, moi = vanBan.slice(daMay, den);
+  if (!moi.trim()) return 'Máy: không có nội dung mới';
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([moi], {type: 'text/plain;charset=utf-8'}));
+  a.download = tenTep();
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  daMay = den; ghiNho();
+  return 'Máy: đã tải ' + a.download;
+}
+
+async function luu() {
+  if (dangLuu) return;
+  if (!vanBan.trim()) { luuTT.textContent = 'Chưa có nội dung để lưu.'; return; }
+  dangLuu = true;
+  const dich = $('noiluu').value, kq = [];
+  if (dich !== 'may')   { try { kq.push(await luuDrive()); } catch (e) { kq.push('Drive LỖI: ' + e.message); } }
+  if (dich !== 'drive') { try { kq.push(await luuMay());   } catch (e) { kq.push('Máy LỖI: ' + e.message); } }
+  luuTT.textContent = new Date().toLocaleTimeString('vi-VN') + ' — ' + kq.join(' | ');
+  dangLuu = false;
+}
+
+function datHen() {
+  clearInterval(hen);
+  const ph = parseInt($('chuky').value, 10);
+  localStorage.setItem('chuky', String(ph));
+  if (ph > 0) hen = setInterval(luu, ph * 60 * 1000);
+}
+function hienCauHinh() {
+  $('cfDrive').style.display = $('noiluu').value === 'may' ? 'none' : 'block';
+  $('chonfile').style.display = ($('noiluu').value === 'drive' || !window.showSaveFilePicker) ? 'none' : 'inline-block';
+}
+
+bat.onclick = () => {
+  if (!nhanDang) khoiTao();
+  chay = !chay;
+  if (chay) {
+    nhanDang.lang = $('ngonngu').value;
+    try { nhanDang.start(); } catch (e) {}
+    tt.textContent = 'Đang nghe...'; giuMan();
+  } else {
+    nhanDang.stop(); tam = ''; tt.textContent = 'Đã dừng.';
+    if (khoaMan) { khoaMan.release(); khoaMan = null; }
+    hienThi();
+    if (parseInt($('chuky').value, 10) > 0) luu();
+  }
+  capNhat();
+};
+$('ngonngu').onchange = () => { localStorage.setItem('ngonngu', $('ngonngu').value); if (chay && nhanDang) nhanDang.stop(); };
+$('chuky').onchange = datHen;
+$('noiluu').onchange = () => { localStorage.setItem('noiluu', $('noiluu').value); hienCauHinh(); };
+$('url').onchange = () => localStorage.setItem('url', $('url').value.trim());
+$('token').onchange = () => localStorage.setItem('token', $('token').value.trim());
+$('luungay').onclick = luu;
+$('thu').onclick = async () => {
+  localStorage.setItem('url', $('url').value.trim());
+  luuTT.textContent = 'Đang thử kết nối...';
+  try { const j = await (await fetch($('url').value.trim())).json(); luuTT.textContent = j.ok ? 'Kết nối Drive OK.' : 'Phản hồi lạ.'; }
+  catch (e) { luuTT.textContent = 'Không kết nối được. Kiểm tra URL và quyền "Bất kỳ ai".'; }
+};
+$('chonfile').onclick = async () => {
+  try {
+    fileHandle = await window.showSaveFilePicker({suggestedName: tenTep(), types: [{description: 'Văn bản', accept: {'text/plain': ['.txt']}}]});
+    $('chonfile').textContent = '📁 Tệp: ' + fileHandle.name;
+  } catch (e) {}
+};
+$('chep').onclick = () => navigator.clipboard.writeText(vanBan).then(() => tt.textContent = 'Đã sao chép.');
+$('xoa').onclick = () => { if (confirm('Xóa toàn bộ nội dung?')) { vanBan = ''; daMay = 0; daDrive = 0; ghiNho(); hienThi(); } };
+
+
+// ---- Kiểm tra quyền micro khi mở trang; hiện hướng dẫn nếu chưa được "Cho phép" vĩnh viễn ----
+async function kiemTraMic() {
+  const ghi = t => { tt.textContent = t; };
+  if (location.protocol === 'file:') { ghi('⚠ Đang mở bằng file:/// nên Chrome KHÔNG nhớ quyền micro. Hãy mở qua http://localhost hoặc https.'); return; }
+  if (!navigator.permissions) return;
+  try {
+    const q = await navigator.permissions.query({name: 'microphone'});
+    const hien = () => {
+      if (q.state === 'granted') ghi('✔ Micro đã được cho phép, không cần xác nhận lại.');
+      else if (q.state === 'denied') ghi('✖ Micro đang bị chặn. Bấm biểu tượng bên trái thanh địa chỉ → Micrô → Cho phép, rồi tải lại trang.');
+      else ghi('Lần đầu: bấm Bắt đầu rồi chọn "Cho phép khi truy cập trang web"/"Luôn cho phép". Chrome sẽ nhớ cho lần sau.');
+    };
+    q.onchange = hien; hien();
+  } catch (e) {}
+}
+
+hienCauHinh(); datHen(); hienThi(); kiemTraMic();
+</script>
+</body>
+</html>
 
